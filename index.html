@@ -46,11 +46,26 @@
   @media (max-width: 900px) { .two { grid-template-columns: minmax(0, 1fr); } }
   /* let grid cells shrink so wide tables scroll inside their card instead of widening the page */
   .grid > *, .stats > *, .two > * { min-width: 0; }
+  .hist td { vertical-align: middle; padding-top: 10px; padding-bottom: 10px; }
+  .hist .mk { display: flex; align-items: center; gap: 10px; }
+  .hist .ic { width: 30px; height: 30px; border-radius: 7px; background: #f7931a; color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 15px; flex: none; }
+  .hist .t1 { font-weight: 500; }
+  .hist .t2 { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .hist .sep { border-left: 1px solid var(--line); }
+  .hist .none { color: var(--muted); }
+  .hist .mob { display: none; }
+  .pill.open { background: rgba(88,166,255,.15); color: var(--accent); font-size: 11px; padding: 2px 8px; }
   @media (max-width: 600px) {
     .wrap { padding: 16px 10px 32px; }
     .card { padding: 12px; }
     th, td { padding: 7px 6px; font-size: 13px; }
     .mkt-long { display: none; }
+    .hist .opt, .hist .opt2 { display: none; }
+    .hist .mob { display: block; }
+    .hist .pct { display: block; font-size: 12px; }
+    .hist td { white-space: normal; }
+    .hist .ic { display: none; }
+    .hist .sep { border-left: 0; }
     .big { font-size: 22px; }
   }
   #chart { width: 100%; height: 110px; display: block; }
@@ -129,22 +144,16 @@
     </table></div>
   </section>
 
-  <div class="two">
-    <section class="card">
-      <h2>Recent trades</h2>
-      <div class="scroll"><table>
-        <thead><tr><th>Time</th><th>Side</th><th class="r">Qty</th><th class="r">Price</th></tr></thead>
-        <tbody id="fills"></tbody>
-      </table></div>
-    </section>
-    <section class="card">
-      <h2>Recent results</h2>
-      <div class="scroll"><table>
-        <thead><tr><th>Settled</th><th>Result</th><th class="r">P&amp;L</th></tr></thead>
-        <tbody id="settlements"></tbody>
-      </table></div>
-    </section>
-  </div>
+  <section class="card">
+    <h2>Trade history</h2>
+    <div class="scroll"><table class="hist">
+      <thead><tr>
+        <th>Market</th><th class="r opt2">Final position</th><th class="r opt">Settlement payout</th>
+        <th class="r sep opt2">Total cost</th><th class="r opt">Total payout</th><th class="r">Total return</th>
+      </tr></thead>
+      <tbody id="history"></tbody>
+    </table></div>
+  </section>
 
   <footer>Data from Kalshi via a read-only API key. Not financial advice.</footer>
 </div>
@@ -219,13 +228,7 @@ function render(d) {
     ? d.positions.map((p) => `<tr><td>${market(p.ticker)}</td><td>${sideTag(p.side)}</td><td class="r">${p.contracts}</td><td class="r">${money(p.cost)}</td></tr>`).join("")
     : `<tr><td colspan="4" class="empty">No open positions.</td></tr>`;
 
-  $("fills").innerHTML = (d.fills || []).length
-    ? d.fills.slice(0, 15).map((f) => `<tr><td>${dayTime(f.time)}</td><td>${esc((f.action || "").toUpperCase())} ${sideTag(f.side)}</td><td class="r">${f.contracts ?? "—"}</td><td class="r">${cents(f.price)}</td></tr>`).join("")
-    : `<tr><td colspan="4" class="empty">No trades yet.</td></tr>`;
-
-  $("settlements").innerHTML = s.length
-    ? s.slice(0, 15).map((x) => `<tr><td>${dayTime(x.time)}</td><td>${esc((x.result || "").toUpperCase())} won</td><td class="r ${x.pnl > 0 ? "pos" : x.pnl < 0 ? "neg" : ""}">${x.pnl == null ? "—" : money(x.pnl, true)}</td></tr>`).join("")
-    : `<tr><td colspan="3" class="empty">No settled markets yet.</td></tr>`;
+  renderHistory(d.markets);
 
   drawChart(hist, d.equity);
   renderStats(d.stats);
@@ -320,6 +323,39 @@ function renderStats(st) {
   } else { $("stStreak").textContent = "—"; $("stStreakSub").textContent = " "; }
 }
 
+const usd = (n) => n == null ? "—" : "$" + n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const qty = (n) => n.toLocaleString(undefined, { maximumFractionDigits: 2 });
+function renderHistory(list) {
+  const el = $("history");
+  if (!list) { el.innerHTML = `<tr><td colspan="6" class="empty">Waiting for Worker update…</td></tr>`; return; }
+  if (!list.length) { el.innerHTML = `<tr><td colspan="6" class="empty">No trades yet.</td></tr>`; return; }
+  el.innerHTML = list.map((m) => {
+    const asset = (/^KX([A-Z]+?)15M/.exec(m.ticker || "") || [])[1] || "";
+    const name = `${asset ? asset + " 15 min" : esc(m.ticker)}${m.target != null ? " · " + usd(m.target) + " target" : ""}`;
+    const close = m.closeTime ? time(m.closeTime) : null;
+    let sub;
+    if (m.status === "settled") {
+      const dirWord = m.result === "yes" ? "above" : m.result === "no" ? "below" : "";
+      sub = `Settled ${time(m.settledTime || m.closeTime)}${m.result ? ` · ${m.result.toUpperCase()} won${dirWord ? ` (${dirWord} target)` : ""}` : ""}`;
+    } else if (m.status === "open") {
+      sub = `<span class="pill open">Open</span> closes ${close || "soon"}`;
+    } else {
+      sub = `Exited before close${close ? ` · closes ${close}` : ""}`;
+    }
+    const pos = m.finalSide
+      ? `<span class="${m.finalSide === "yes" ? "pos" : "neg"}">${qty(m.finalContracts)} ${m.finalSide === "yes" ? "Yes" : "No"}</span>`
+      : `<span class="none">None</span>`;
+    const ret = m.totalReturn == null ? `<span class="none">—</span>`
+      : `<span class="${m.totalReturn > 0.004 ? "pos" : m.totalReturn < -0.004 ? "neg" : ""}">${money(m.totalReturn, true)}${m.totalCost ? ` <span class="pct">(${m.totalReturn >= 0 ? "+" : "−"}${Math.round(Math.abs(m.totalReturn) / m.totalCost * 100)}%)</span>` : ""}</span>`;
+    const settle = m.settlementPayout == null ? `<span class="none">—</span>`
+      : `<span class="${m.settlementPayout > 0 ? "pos" : ""}">${usd(m.settlementPayout)}</span>`;
+    return `<tr title="${esc(m.ticker)} · ${m.fills} fills · ${usd(m.fees)} fees">
+      <td><div class="mk"><div class="ic">₿</div><div><div class="t1">${name}</div><div class="t2">${sub}</div><div class="t2 mob">${pos} · cost ${usd(m.totalCost)}</div></div></div></td>
+      <td class="r opt2">${pos}</td><td class="r opt">${settle}</td>
+      <td class="r sep opt2">${usd(m.totalCost)}</td><td class="r opt">${usd(m.totalPayout)}</td><td class="r">${ret}</td></tr>`;
+  }).join("");
+}
+
 async function poll() {
   try {
     const d = DEMO ? demoData() : await (await fetch(WORKER_URL + "?since=" + Math.floor(Date.parse(PNL_START) / 1000), { cache: "no-store" })).json();
@@ -366,6 +402,12 @@ function demoData() {
     fills: [0, 15, 30, 45, 60, 75].map((m, i) => ({ ticker: tick(m), side: i % 3 ? "YES" : "NO", action: "buy", contracts: 5, price: 0.48 + i * 0.02, time: new Date(now - (m + 6) * 60e3).toISOString() })),
     settlements: results.map(([pnl, r], i) => ({ ticker: tick(15 * (i + 1)), result: r, pnl, time: new Date(now - 15 * (i + 1) * 60e3 + 60e3).toISOString() })),
     history,
+    markets: [
+      { ticker: tick(0), target: 50412.8, closeTime: new Date(now + 9 * 60e3).toISOString(), status: "open", finalSide: "yes", finalContracts: 5, settlementPayout: null, totalCost: 2.68, totalPayout: 0, totalReturn: null, fills: 2, fees: 0.03 },
+      { ticker: tick(15), target: 50299.51, closeTime: new Date(now - 4 * 60e3).toISOString(), settledTime: new Date(now - 3 * 60e3).toISOString(), status: "settled", result: "no", finalSide: "no", finalContracts: 21.4, settlementPayout: 21.4, totalCost: 17.29, totalPayout: 21.4, totalReturn: 4.11, fills: 9, fees: 0.4 },
+      { ticker: tick(30), target: 50225.09, closeTime: new Date(now - 19 * 60e3).toISOString(), settledTime: new Date(now - 18 * 60e3).toISOString(), status: "settled", result: "yes", finalSide: null, finalContracts: 0, settlementPayout: 0, totalCost: 22.55, totalPayout: 4.31, totalReturn: -18.24, fills: 14, fees: 0.61 },
+      { ticker: tick(45), target: 49906.64, closeTime: new Date(now - 34 * 60e3).toISOString(), settledTime: new Date(now - 33 * 60e3).toISOString(), status: "settled", result: "yes", finalSide: "yes", finalContracts: 61.73, settlementPayout: 61.73, totalCost: 19.52, totalPayout: 61.73, totalReturn: 42.21, fills: 6, fees: 0.33 },
+    ],
     stats: { trades: 14, closed: 13, open: 1, up: { count: 9, wins: 6, losses: 3, pnl: 4.12 }, down: { count: 5, wins: 2, losses: 3, pnl: -1.38 },
       hold: { n: 13, avgSec: 412, medianSec: 365, minSec: 48, maxSec: 884 }, heldToSettlement: 9, exitedEarly: 4,
       lastFill: new Date(now - 6 * 60e3).toISOString(), fills: 41, fees: 1.84, takerPct: 72, avgEntry: 0.47, avgContracts: 5.4,
