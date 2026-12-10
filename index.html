@@ -332,15 +332,23 @@ function renderHistory(list) {
   el.innerHTML = list.map((m) => {
     const asset = (/^KX([A-Z]+?)15M/.exec(m.ticker || "") || [])[1] || "";
     const name = `${asset ? asset + " 15 min" : esc(m.ticker)}${m.target != null ? " · " + usd(m.target) + " target" : ""}`;
-    const close = m.closeTime ? time(m.closeTime) : null;
+    // Trade time = first fill. Duration = until the position went flat (last fill), or until the
+    // market closed if it was held to the end, or until now if it's still open.
+    const placed = m.firstFill ? time(m.firstFill) : "—";
+    const startMs = m.firstFill ? Date.parse(m.firstFill) : null;
+    const heldToClose = !!m.finalSide;
+    let endMs = null;
+    if (m.status === "open") endMs = Date.now();
+    else if (heldToClose) endMs = Date.parse(m.closeTime || m.settledTime || m.lastFill);
+    else endMs = m.lastFill ? Date.parse(m.lastFill) : null;
+    const lasted = startMs && endMs && endMs >= startMs ? dur(Math.round((endMs - startMs) / 1000)) : null;
+    const dirWord = m.result === "yes" ? "above" : m.result === "no" ? "below" : "";
+    const resultTxt = m.result ? ` · ${m.result.toUpperCase()} won${dirWord ? ` (${dirWord})` : ""}` : "";
     let sub;
-    if (m.status === "settled") {
-      const dirWord = m.result === "yes" ? "above" : m.result === "no" ? "below" : "";
-      sub = `Settled ${time(m.settledTime || m.closeTime)}${m.result ? ` · ${m.result.toUpperCase()} won${dirWord ? ` (${dirWord} target)` : ""}` : ""}`;
-    } else if (m.status === "open") {
-      sub = `<span class="pill open">Open</span> closes ${close || "soon"}`;
+    if (m.status === "open") {
+      sub = `<span class="pill open">Open</span> placed ${placed}${lasted ? ` · in trade ${lasted}` : ""}`;
     } else {
-      sub = `Exited before close${close ? ` · closes ${close}` : ""}`;
+      sub = `Placed ${placed}${lasted ? ` · lasted ${lasted}` : ""} · ${heldToClose ? "held to close" : "sold early"}${resultTxt}`;
     }
     const pos = m.finalSide
       ? `<span class="${m.finalSide === "yes" ? "pos" : "neg"}">${qty(m.finalContracts)} ${m.finalSide === "yes" ? "Yes" : "No"}</span>`
@@ -403,10 +411,10 @@ function demoData() {
     settlements: results.map(([pnl, r], i) => ({ ticker: tick(15 * (i + 1)), result: r, pnl, time: new Date(now - 15 * (i + 1) * 60e3 + 60e3).toISOString() })),
     history,
     markets: [
-      { ticker: tick(0), target: 50412.8, closeTime: new Date(now + 9 * 60e3).toISOString(), status: "open", finalSide: "yes", finalContracts: 5, settlementPayout: null, totalCost: 2.68, totalPayout: 0, totalReturn: null, fills: 2, fees: 0.03 },
-      { ticker: tick(15), target: 50299.51, closeTime: new Date(now - 4 * 60e3).toISOString(), settledTime: new Date(now - 3 * 60e3).toISOString(), status: "settled", result: "no", finalSide: "no", finalContracts: 21.4, settlementPayout: 21.4, totalCost: 17.29, totalPayout: 21.4, totalReturn: 4.11, fills: 9, fees: 0.4 },
-      { ticker: tick(30), target: 50225.09, closeTime: new Date(now - 19 * 60e3).toISOString(), settledTime: new Date(now - 18 * 60e3).toISOString(), status: "settled", result: "yes", finalSide: null, finalContracts: 0, settlementPayout: 0, totalCost: 22.55, totalPayout: 4.31, totalReturn: -18.24, fills: 14, fees: 0.61 },
-      { ticker: tick(45), target: 49906.64, closeTime: new Date(now - 34 * 60e3).toISOString(), settledTime: new Date(now - 33 * 60e3).toISOString(), status: "settled", result: "yes", finalSide: "yes", finalContracts: 61.73, settlementPayout: 61.73, totalCost: 19.52, totalPayout: 61.73, totalReturn: 42.21, fills: 6, fees: 0.33 },
+      { ticker: tick(0), target: 50412.8, closeTime: new Date(now + 9 * 60e3).toISOString(), firstFill: new Date(now - 3 * 60e3).toISOString(), status: "open", finalSide: "yes", finalContracts: 5, settlementPayout: null, totalCost: 2.68, totalPayout: 0, totalReturn: null, fills: 2, fees: 0.03 },
+      { ticker: tick(15), target: 50299.51, closeTime: new Date(now - 4 * 60e3).toISOString(), settledTime: new Date(now - 3 * 60e3).toISOString(), firstFill: new Date(now - 11 * 60e3).toISOString(), lastFill: new Date(now - 7 * 60e3).toISOString(), status: "settled", result: "no", finalSide: "no", finalContracts: 21.4, settlementPayout: 21.4, totalCost: 17.29, totalPayout: 21.4, totalReturn: 4.11, fills: 9, fees: 0.4 },
+      { ticker: tick(30), target: 50225.09, closeTime: new Date(now - 19 * 60e3).toISOString(), settledTime: new Date(now - 18 * 60e3).toISOString(), firstFill: new Date(now - 26 * 60e3).toISOString(), lastFill: new Date(now - 23.7 * 60e3).toISOString(), status: "settled", result: "yes", finalSide: null, finalContracts: 0, settlementPayout: 0, totalCost: 22.55, totalPayout: 4.31, totalReturn: -18.24, fills: 14, fees: 0.61 },
+      { ticker: tick(45), target: 49906.64, closeTime: new Date(now - 34 * 60e3).toISOString(), settledTime: new Date(now - 33 * 60e3).toISOString(), firstFill: new Date(now - 41 * 60e3).toISOString(), lastFill: new Date(now - 41 * 60e3).toISOString(), status: "settled", result: "yes", finalSide: "yes", finalContracts: 61.73, settlementPayout: 61.73, totalCost: 19.52, totalPayout: 61.73, totalReturn: 42.21, fills: 6, fees: 0.33 },
     ],
     stats: { trades: 14, closed: 13, open: 1, up: { count: 9, wins: 6, losses: 3, pnl: 4.12 }, down: { count: 5, wins: 2, losses: 3, pnl: -1.38 },
       hold: { n: 13, avgSec: 412, medianSec: 365, minSec: 48, maxSec: 884 }, heldToSettlement: 9, exitedEarly: 4,
