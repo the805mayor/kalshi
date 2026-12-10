@@ -133,14 +133,14 @@
     <section class="card">
       <h2>Recent trades</h2>
       <div class="scroll"><table>
-        <thead><tr><th>Time</th><th>Market</th><th>Side</th><th class="r">Qty</th><th class="r">Price</th></tr></thead>
+        <thead><tr><th>Time</th><th>Side</th><th class="r">Qty</th><th class="r">Price</th></tr></thead>
         <tbody id="fills"></tbody>
       </table></div>
     </section>
     <section class="card">
       <h2>Recent results</h2>
       <div class="scroll"><table>
-        <thead><tr><th>Settled</th><th>Market</th><th>Result</th><th class="r">P&amp;L</th></tr></thead>
+        <thead><tr><th>Settled</th><th>Result</th><th class="r">P&amp;L</th></tr></thead>
         <tbody id="settlements"></tbody>
       </table></div>
     </section>
@@ -220,12 +220,12 @@ function render(d) {
     : `<tr><td colspan="4" class="empty">No open positions.</td></tr>`;
 
   $("fills").innerHTML = (d.fills || []).length
-    ? d.fills.slice(0, 15).map((f) => `<tr><td>${dayTime(f.time)}</td><td>${market(f.ticker)}</td><td>${esc((f.action || "").toUpperCase())} ${sideTag(f.side)}</td><td class="r">${f.contracts ?? "—"}</td><td class="r">${cents(f.price)}</td></tr>`).join("")
-    : `<tr><td colspan="5" class="empty">No trades yet.</td></tr>`;
+    ? d.fills.slice(0, 15).map((f) => `<tr><td>${dayTime(f.time)}</td><td>${esc((f.action || "").toUpperCase())} ${sideTag(f.side)}</td><td class="r">${f.contracts ?? "—"}</td><td class="r">${cents(f.price)}</td></tr>`).join("")
+    : `<tr><td colspan="4" class="empty">No trades yet.</td></tr>`;
 
   $("settlements").innerHTML = s.length
-    ? s.slice(0, 15).map((x) => `<tr><td>${dayTime(x.time)}</td><td>${market(x.ticker)}</td><td>${esc((x.result || "").toUpperCase())} won</td><td class="r ${x.pnl > 0 ? "pos" : x.pnl < 0 ? "neg" : ""}">${x.pnl == null ? "—" : money(x.pnl, true)}</td></tr>`).join("")
-    : `<tr><td colspan="4" class="empty">No settled markets yet.</td></tr>`;
+    ? s.slice(0, 15).map((x) => `<tr><td>${dayTime(x.time)}</td><td>${esc((x.result || "").toUpperCase())} won</td><td class="r ${x.pnl > 0 ? "pos" : x.pnl < 0 ? "neg" : ""}">${x.pnl == null ? "—" : money(x.pnl, true)}</td></tr>`).join("")
+    : `<tr><td colspan="3" class="empty">No settled markets yet.</td></tr>`;
 
   drawChart(hist, d.equity);
   renderStats(d.stats);
