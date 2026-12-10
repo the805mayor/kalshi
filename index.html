@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kalshi Bot — Live</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --line: #262d36; --text: #e6edf3; --muted: #8b949e;
+    --green: #3fb950; --red: #f85149; --amber: #d29922; --accent: #58a6ff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+  h1 { font-size: 20px; margin: 0; letter-spacing: .2px; }
+  .sub { color: var(--muted); font-size: 12px; }
+  .live { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 0 rgba(63,185,80,.6); animation: pulse 2s infinite; }
+  .dot.off { background: var(--red); animation: none; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(63,185,80,.6);} 70% { box-shadow: 0 0 0 8px rgba(63,185,80,0);} 100% { box-shadow: 0 0 0 0 rgba(63,185,80,0);} }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .6px; }
+  .big { font-size: 26px; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .pos { color: var(--green); } .neg { color: var(--red); }
+  .status { display: inline-flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 600; margin-top: 8px; }
+  .pill { padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+  .pill.in { background: rgba(210,153,34,.15); color: var(--amber); }
+  .pill.flat { background: rgba(139,148,158,.15); color: var(--muted); }
+  section { margin-top: 18px; }
+  section h2 { font-size: 14px; margin: 0 0 10px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .6px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  td.r, th.r { text-align: right; }
+  tr:last-child td { border-bottom: 0; }
+  .scroll { overflow-x: auto; }
+  .tag { font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 4px; }
+  .tag.yes { background: rgba(63,185,80,.15); color: var(--green); }
+  .tag.no { background: rgba(248,81,73,.15); color: var(--red); }
+  .empty { color: var(--muted); padding: 14px 10px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 900px) { .two { grid-template-columns: 1fr; } }
+  #chart { width: 100%; height: 180px; display: block; }
+  .banner { display: none; margin-bottom: 14px; padding: 10px 14px; border-radius: 8px; background: rgba(248,81,73,.12); color: var(--red); border: 1px solid rgba(248,81,73,.3); font-size: 13px; }
+  .tick { color: var(--muted); font-size: 11px; }
+  footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Kalshi Bot — Live Account</h1>
+      <div class="sub">Automated trading · updates on its own, no refresh needed</div>
+    </div>
+    <div class="live"><span class="dot" id="dot"></span><span id="updated">Connecting…</span></div>
+  </header>
+
+  <div class="banner" id="banner"></div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="label">Account value</div>
+      <div class="big" id="equity">—</div>
+      <div class="sub" id="equitySub">&nbsp;</div>
+    </div>
+    <div class="card">
+      <div class="label">Cash</div>
+      <div class="big" id="cash">—</div>
+      <div class="sub" id="posValue">&nbsp;</div>
+    </div>
+    <div class="card">
+      <div class="label">Status</div>
+      <div class="status" id="status"><span class="pill flat">—</span></div>
+    </div>
+    <div class="card">
+      <div class="label">Recent settled P&amp;L</div>
+      <div class="big" id="pnl">—</div>
+      <div class="sub" id="winrate">&nbsp;</div>
+    </div>
+  </div>
+
+  <section class="card" id="chartCard">
+    <h2>Account value</h2>
+    <svg id="chart" preserveAspectRatio="none"></svg>
+    <div class="tick" id="chartNote"></div>
+  </section>
+
+  <section class="card">
+    <h2>Open positions</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Market</th><th>Side</th><th class="r">Contracts</th><th class="r">Cost</th></tr></thead>
+      <tbody id="positions"></tbody>
+    </table></div>
+  </section>
+
+  <div class="two">
+    <section class="card">
+      <h2>Recent trades</h2>
+      <div class="scroll"><table>
+        <thead><tr><th>Time</th><th>Market</th><th>Side</th><th class="r">Qty</th><th class="r">Price</th></tr></thead>
+        <tbody id="fills"></tbody>
+      </table></div>
+    </section>
+    <section class="card">
+      <h2>Recent results</h2>
+      <div class="scroll"><table>
+        <thead><tr><th>Settled</th><th>Market</th><th>Result</th><th class="r">P&amp;L</th></tr></thead>
+        <tbody id="settlements"></tbody>
+      </table></div>
+    </section>
+  </div>
+
+  <footer>Data from Kalshi via a read-only API key. Not financial advice.</footer>
+</div>
+
+<script>
+// ====== CONFIG: paste your Cloudflare Worker URL here ======
+const WORKER_URL = "https://YOUR-WORKER.YOUR-SUBDOMAIN.workers.dev";
+const POLL_SECONDS = 15;
+// ===========================================================
+
+const DEMO = new URLSearchParams(location.search).has("demo") || WORKER_URL.includes("YOUR-WORKER");
+let lastData = null, lastOk = 0;
+
+const $ = (id) => document.getElementById(id);
+const money = (n, sign = false) => n == null ? "—" :
+  (sign && n > 0 ? "+" : n < 0 ? "−" : "") + "$" + Math.abs(n).toFixed(2);
+const cents = (n) => n == null ? "—" : Math.round(n * 100) + "¢";
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const time = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "—";
+const dayTime = (iso) => {
+  if (!iso) return "—";
+  const d = new Date(iso), today = new Date();
+  return d.toDateString() === today.toDateString() ? time(iso)
+    : d.toLocaleDateString([], { month: "short", day: "numeric" }) + " " + time(iso);
+};
+
+// KXBTC15M-26DEC091615-15 → "BTC 15m · 4:15 PM ET"
+function market(ticker) {
+  const m = /^KX([A-Z]+?)15M-(\d{2})([A-Z]{3})(\d{2})(\d{2})(\d{2})/.exec(ticker || "");
+  if (!m) return esc(ticker);
+  const h = +m[5], ampm = h >= 12 ? "PM" : "AM", h12 = ((h + 11) % 12) + 1;
+  return `<span title="${esc(ticker)}">${m[1]} 15m · ${m[3][0]}${m[3].slice(1).toLowerCase()} ${+m[4]} ${h12}:${m[6]} ${ampm} ET</span>`;
+}
+const sideTag = (s) => s ? `<span class="tag ${s === "NO" ? "no" : "yes"}">${esc(s)}</span>` : "";
+
+function render(d) {
+  $("equity").textContent = money(d.equity);
+  $("cash").textContent = money(d.cash);
+  $("posValue").textContent = d.positionsValue ? `${money(d.positionsValue)} in positions` : " ";
+
+  // change vs. first point in the last 24h of history
+  const hist = d.history || [];
+  const dayAgo = Date.now() - 864e5;
+  const base = hist.find((p) => p.t >= dayAgo);
+  if (base && d.equity != null) {
+    const ch = d.equity - base.v, pct = base.v ? (ch / base.v) * 100 : 0;
+    $("equitySub").innerHTML = `<span class="${ch >= 0 ? "pos" : "neg"}">${money(ch, true)} (${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%)</span> last 24h`;
+  }
+
+  $("status").innerHTML = d.inTrade
+    ? `<span class="pill in">● In a trade</span>`
+    : `<span class="pill flat">Flat — waiting for a setup</span>`;
+
+  const s = d.settlements || [];
+  const pnl = s.reduce((a, x) => a + (x.pnl || 0), 0);
+  const wins = s.filter((x) => x.pnl > 0).length, decided = s.filter((x) => x.pnl !== 0).length;
+  $("pnl").innerHTML = s.length ? `<span class="${pnl >= 0 ? "pos" : "neg"}">${money(pnl, true)}</span>` : "—";
+  $("winrate").textContent = decided ? `${wins}/${decided} wins (${Math.round((wins / decided) * 100)}%) · last ${s.length} markets` : " ";
+
+  $("positions").innerHTML = (d.positions || []).length
+    ? d.positions.map((p) => `<tr><td>${market(p.ticker)}</td><td>${sideTag(p.side)}</td><td class="r">${p.contracts}</td><td class="r">${money(p.cost)}</td></tr>`).join("")
+    : `<tr><td colspan="4" class="empty">No open positions.</td></tr>`;
+
+  $("fills").innerHTML = (d.fills || []).length
+    ? d.fills.slice(0, 15).map((f) => `<tr><td>${dayTime(f.time)}</td><td>${market(f.ticker)}</td><td>${esc((f.action || "").toUpperCase())} ${sideTag(f.side)}</td><td class="r">${f.contracts ?? "—"}</td><td class="r">${cents(f.price)}</td></tr>`).join("")
+    : `<tr><td colspan="5" class="empty">No trades yet.</td></tr>`;
+
+  $("settlements").innerHTML = s.length
+    ? s.slice(0, 15).map((x) => `<tr><td>${dayTime(x.time)}</td><td>${market(x.ticker)}</td><td>${esc((x.result || "").toUpperCase())}</td><td class="r ${x.pnl > 0 ? "pos" : x.pnl < 0 ? "neg" : ""}">${money(x.pnl, true)}</td></tr>`).join("")
+    : `<tr><td colspan="4" class="empty">No settled markets yet.</td></tr>`;
+
+  drawChart(hist, d.equity);
+}
+
+function drawChart(hist, current) {
+  const svg = $("chart");
+  const pts = hist.slice();
+  if (current != null) pts.push({ t: Date.now(), v: current });
+  if (pts.length < 2) {
+    svg.innerHTML = "";
+    $("chartNote").textContent = "The chart fills in as the Worker records a point every 15 minutes.";
+    return;
+  }
+  const W = svg.clientWidth || 800, H = 180, pad = 6;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+  let lo = Math.min(...pts.map((p) => p.v)), hi = Math.max(...pts.map((p) => p.v));
+  if (hi - lo < 1) { hi += 0.5; lo -= 0.5; }
+  const x = (t) => pad + ((t - t0) / (t1 - t0 || 1)) * (W - 2 * pad);
+  const y = (v) => pad + (1 - (v - lo) / (hi - lo)) * (H - 2 * pad);
+  const line = pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
+  const up = pts[pts.length - 1].v >= pts[0].v;
+  const col = up ? "var(--green)" : "var(--red)";
+  svg.innerHTML = `
+    <defs><linearGradient id="g" x1="0" x2="0" y1="0" y2="1">
+      <stop offset="0" stop-color="${up ? "#3fb950" : "#f85149"}" stop-opacity=".25"/>
+      <stop offset="1" stop-color="${up ? "#3fb950" : "#f85149"}" stop-opacity="0"/></linearGradient></defs>
+    <path d="${line}L${x(t1)},${H}L${x(t0)},${H}Z" fill="url(#g)"/>
+    <path d="${line}" fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+  $("chartNote").textContent = `${new Date(t0).toLocaleDateString([], { month: "short", day: "numeric" })} → now · low ${money(lo)} · high ${money(hi)}`;
+}
+
+async function poll() {
+  try {
+    const d = DEMO ? demoData() : await (await fetch(WORKER_URL, { cache: "no-store" })).json();
+    if (d.error && !d.equity && d.equity !== 0) throw new Error(d.error);
+    lastData = d; lastOk = Date.now();
+    render(d);
+    $("banner").style.display = d.stale ? "block" : "none";
+    if (d.stale) $("banner").textContent = "Kalshi is temporarily unreachable — showing the last good data.";
+    $("dot").classList.remove("off");
+  } catch (e) {
+    $("dot").classList.add("off");
+    $("banner").style.display = "block";
+    $("banner").textContent = lastData ? "Connection lost — showing the last data received. Retrying…" : "Can't reach the data service yet. Retrying…";
+  }
+}
+
+setInterval(() => {
+  if (!lastOk) return;
+  const s = Math.round((Date.now() - lastOk) / 1000);
+  $("updated").textContent = (DEMO ? "Demo data · " : "") + (s < 5 ? "Live · just updated" : `Live · updated ${s}s ago`);
+}, 1000);
+
+poll();
+setInterval(poll, POLL_SECONDS * 1000);
+window.addEventListener("resize", () => lastData && drawChart(lastData.history || [], lastData.equity));
+
+// ---------- demo data (shown until WORKER_URL is set, or with ?demo) ----------
+function demoData() {
+  const now = Date.now(), Q = 15 * 60e3;
+  const history = []; let v = 100;
+  for (let i = 300; i > 0; i--) { v += (Math.sin(i / 9) * 0.25) + (Math.random() - 0.45) * 0.6; history.push({ t: now - i * Q, v: +v.toFixed(2) }); }
+  const tick = (minsAgo) => {
+    const d = new Date(now - minsAgo * 60e3);
+    const et = new Date(d.toLocaleString("en-US", { timeZone: "America/New_York" }));
+    et.setMinutes(Math.ceil(et.getMinutes() / 15) * 15);
+    const p = (n) => String(n).padStart(2, "0");
+    const mon = ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"][et.getMonth()];
+    return `KXBTC15M-${String(et.getFullYear()).slice(2)}${mon}${p(et.getDate())}${p(et.getHours())}${p(et.getMinutes())}-${p(et.getMinutes())}`;
+  };
+  const results = [[2.1, "yes"], [-1.6, "no"], [1.9, "yes"], [2.4, "no"], [-1.5, "yes"], [1.8, "yes"], [-1.7, "no"], [2.2, "no"]];
+  return {
+    updated: new Date().toISOString(), cash: +(v - 2.65).toFixed(2), positionsValue: 2.65, equity: +v.toFixed(2), inTrade: true,
+    positions: [{ ticker: tick(0), side: "YES", contracts: 5, cost: 2.65 }],
+    fills: [0, 15, 30, 45, 60, 75].map((m, i) => ({ ticker: tick(m), side: i % 3 ? "YES" : "NO", action: "buy", contracts: 5, price: 0.48 + i * 0.02, time: new Date(now - (m + 6) * 60e3).toISOString() })),
+    settlements: results.map(([pnl, r], i) => ({ ticker: tick(15 * (i + 1)), result: r, pnl, time: new Date(now - 15 * (i + 1) * 60e3 + 60e3).toISOString() })),
+    history,
+  };
+}
+</script>
+</body>
+</html>
