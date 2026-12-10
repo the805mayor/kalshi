@@ -44,7 +44,15 @@
   .empty { color: var(--muted); padding: 14px 10px; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   @media (max-width: 900px) { .two { grid-template-columns: 1fr; } }
-  #chart { width: 100%; height: 180px; display: block; }
+  #chart { width: 100%; height: 110px; display: block; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  @media (max-width: 760px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+  .stats .card { padding: 12px 14px; }
+  .mid { font-size: 20px; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .split { display: flex; height: 6px; border-radius: 3px; overflow: hidden; margin: 8px 0 6px; background: var(--line); }
+  .split .u { background: var(--green); } .split .d { background: var(--red); }
+  .sechead { display: flex; justify-content: space-between; align-items: baseline; margin: 18px 0 10px; }
+  .sechead h2 { font-size: 14px; margin: 0; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .6px; }
   .banner { display: none; margin-bottom: 14px; padding: 10px 14px; border-radius: 8px; background: rgba(248,81,73,.12); color: var(--red); border: 1px solid rgba(248,81,73,.3); font-size: 13px; }
   .tick { color: var(--muted); font-size: 11px; }
   footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: center; }
@@ -82,6 +90,20 @@
       <div class="big" id="pnl">—</div>
       <div class="sub" id="winrate">&nbsp;</div>
     </div>
+  </div>
+
+  <div class="sechead"><h2>Trading stats</h2><span class="sub" id="statsSince"></span></div>
+  <div class="stats">
+    <div class="card"><div class="label">Direction</div><div class="mid" id="stDir">—</div>
+      <div class="split"><div class="u" id="stDirU" style="width:50%"></div><div class="d" id="stDirD" style="width:50%"></div></div>
+      <div class="sub" id="stDirSub">&nbsp;</div></div>
+    <div class="card"><div class="label">Avg time in trade</div><div class="mid" id="stHold">—</div><div class="sub" id="stHoldSub">&nbsp;</div></div>
+    <div class="card"><div class="label">Last trade executed</div><div class="mid" id="stLast">—</div><div class="sub" id="stLastSub">&nbsp;</div></div>
+    <div class="card"><div class="label">Trades</div><div class="mid" id="stTrades">—</div><div class="sub" id="stTradesSub">&nbsp;</div></div>
+    <div class="card"><div class="label">Avg entry price</div><div class="mid" id="stEntry">—</div><div class="sub" id="stEntrySub">&nbsp;</div></div>
+    <div class="card"><div class="label">Fees paid</div><div class="mid" id="stFees">—</div><div class="sub" id="stFeesSub">&nbsp;</div></div>
+    <div class="card"><div class="label">Best / worst trade</div><div class="mid" id="stBest">—</div><div class="sub" id="stBestSub">&nbsp;</div></div>
+    <div class="card"><div class="label">Current streak</div><div class="mid" id="stStreak">—</div><div class="sub" id="stStreakSub">&nbsp;</div></div>
   </div>
 
   <section class="card" id="chartCard">
@@ -197,6 +219,7 @@ function render(d) {
     : `<tr><td colspan="4" class="empty">No settled markets yet.</td></tr>`;
 
   drawChart(hist, d.equity);
+  renderStats(d.stats);
 }
 
 function drawChart(hist, current) {
@@ -208,7 +231,7 @@ function drawChart(hist, current) {
     $("chartNote").textContent = "The chart fills in as the Worker records a point every 15 minutes.";
     return;
   }
-  const W = svg.clientWidth || 800, H = 180, pad = 6;
+  const W = svg.clientWidth || 800, H = 110, pad = 6;
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
   let lo = Math.min(...pts.map((p) => p.v)), hi = Math.max(...pts.map((p) => p.v));
@@ -227,9 +250,70 @@ function drawChart(hist, current) {
   $("chartNote").textContent = `${new Date(t0).toLocaleDateString([], { month: "short", day: "numeric" })} → now · low ${money(lo)} · high ${money(hi)}`;
 }
 
+const dur = (sec) => {
+  if (sec == null) return "—";
+  if (sec < 60) return `${sec}s`;
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s2 = sec % 60;
+  return h ? `${h}h ${m}m` : `${m}m ${String(s2).padStart(2, "0")}s`;
+};
+const ago = (iso) => {
+  if (!iso) return "";
+  const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+};
+const wl = (x) => `${x.wins}W–${x.losses}L`;
+
+function renderStats(st) {
+  $("statsSince").textContent = "since " + new Date(Date.parse(PNL_START)).toLocaleDateString([], { month: "short", day: "numeric", timeZone: "America/Los_Angeles" });
+  if (!st || st.error) {
+    $("statsSince").textContent += st && st.error ? " · stats unavailable right now" : " · waiting for Worker update";
+    return;
+  }
+  const total = st.up.count + st.down.count;
+  if (total) {
+    const up = Math.round((st.up.count / total) * 100);
+    $("stDir").innerHTML = `<span class="pos">▲ ${up}%</span> <span class="sub">up</span> · <span class="neg">▼ ${100 - up}%</span> <span class="sub">down</span>`;
+    $("stDirU").style.width = up + "%"; $("stDirD").style.width = 100 - up + "%";
+    $("stDirSub").innerHTML = `Up (YES): ${wl(st.up)} <span class="${st.up.pnl >= 0 ? "pos" : "neg"}">${money(st.up.pnl, true)}</span><br>Down (NO): ${wl(st.down)} <span class="${st.down.pnl >= 0 ? "pos" : "neg"}">${money(st.down.pnl, true)}</span>`;
+  } else {
+    $("stDir").textContent = "—"; $("stDirSub").textContent = "No trades yet";
+  }
+
+  if (st.hold) {
+    $("stHold").textContent = dur(st.hold.avgSec);
+    $("stHoldSub").textContent = `median ${dur(st.hold.medianSec)} · min ${dur(st.hold.minSec)} · max ${dur(st.hold.maxSec)}`;
+  } else { $("stHold").textContent = "—"; $("stHoldSub").textContent = "No completed trades yet"; }
+
+  $("stLast").textContent = st.lastFill ? dayTime(st.lastFill) : "—";
+  $("stLastSub").textContent = st.lastFill ? ago(st.lastFill) : "No fills yet";
+
+  $("stTrades").textContent = st.trades;
+  $("stTradesSub").textContent = `${st.heldToSettlement} held to settlement · ${st.exitedEarly} exited early${st.open ? ` · ${st.open} open` : ""} · ${st.fills} fills`;
+
+  $("stEntry").textContent = st.avgEntry != null ? cents(st.avgEntry) : "—";
+  $("stEntrySub").textContent = st.avgContracts != null ? `avg ${st.avgContracts} contracts per trade` : " ";
+
+  $("stFees").textContent = money(st.fees);
+  $("stFeesSub").textContent = st.takerPct != null ? `${st.takerPct}% of contracts as taker (full fee)` : " ";
+
+  if (st.best && st.worst) {
+    $("stBest").innerHTML = `<span class="${st.best.pnl >= 0 ? "pos" : "neg"}">${money(st.best.pnl, true)}</span> / <span class="${st.worst.pnl >= 0 ? "pos" : "neg"}">${money(st.worst.pnl, true)}</span>`;
+    $("stBestSub").innerHTML = `Best: ${market(st.best.ticker)}<br>Worst: ${market(st.worst.ticker)}`;
+  } else { $("stBest").textContent = "—"; $("stBestSub").textContent = "No settled trades yet"; }
+
+  if (st.streak) {
+    const w = st.streak.type === "W";
+    $("stStreak").innerHTML = `<span class="${w ? "pos" : "neg"}">${st.streak.n} ${w ? "win" : "loss"}${st.streak.n === 1 ? "" : w ? "s" : "es"}</span>`;
+    $("stStreakSub").textContent = `${st.closed} closed trades` + (st.truncated ? " · showing most recent 2,000 fills" : "");
+  } else { $("stStreak").textContent = "—"; $("stStreakSub").textContent = " "; }
+}
+
 async function poll() {
   try {
-    const d = DEMO ? demoData() : await (await fetch(WORKER_URL, { cache: "no-store" })).json();
+    const d = DEMO ? demoData() : await (await fetch(WORKER_URL + "?since=" + Math.floor(Date.parse(PNL_START) / 1000), { cache: "no-store" })).json();
     if (d.error && !d.equity && d.equity !== 0) throw new Error(d.error);
     lastData = d; lastOk = Date.now();
     render(d);
@@ -273,6 +357,10 @@ function demoData() {
     fills: [0, 15, 30, 45, 60, 75].map((m, i) => ({ ticker: tick(m), side: i % 3 ? "YES" : "NO", action: "buy", contracts: 5, price: 0.48 + i * 0.02, time: new Date(now - (m + 6) * 60e3).toISOString() })),
     settlements: results.map(([pnl, r], i) => ({ ticker: tick(15 * (i + 1)), result: r, pnl, time: new Date(now - 15 * (i + 1) * 60e3 + 60e3).toISOString() })),
     history,
+    stats: { trades: 14, closed: 13, open: 1, up: { count: 9, wins: 6, losses: 3, pnl: 4.12 }, down: { count: 5, wins: 2, losses: 3, pnl: -1.38 },
+      hold: { n: 13, avgSec: 412, medianSec: 365, minSec: 48, maxSec: 884 }, heldToSettlement: 9, exitedEarly: 4,
+      lastFill: new Date(now - 6 * 60e3).toISOString(), fills: 41, fees: 1.84, takerPct: 72, avgEntry: 0.47, avgContracts: 5.4,
+      best: { ticker: tick(30), pnl: 2.4 }, worst: { ticker: tick(75), pnl: -1.7 }, streak: { type: "W", n: 2 }, truncated: false },
   };
 }
 </script>
