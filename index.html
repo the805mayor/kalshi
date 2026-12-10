@@ -122,8 +122,10 @@
 // ====== CONFIG: paste your Cloudflare Worker URL here ======
 const WORKER_URL = "https://square-hat-86a9.hartemichael.workers.dev";
 const POLL_SECONDS = 15;
-// Settled P&L counts only markets settled on/after this moment (Pacific time).
+// P&L card = account value now minus the account value at PNL_START.
+// If you deposit or withdraw, adjust PNL_START_VALUE by that amount.
 const PNL_START = "2026-12-09T00:00:00-08:00";
+const PNL_START_VALUE = 100.00;
 // ===========================================================
 
 const DEMO = new URLSearchParams(location.search).has("demo") || WORKER_URL.includes("YOUR-WORKER");
@@ -132,7 +134,7 @@ let lastData = null, lastOk = 0;
 const $ = (id) => document.getElementById(id);
 const money = (n, sign = false) => n == null ? "—" :
   (sign && n > 0 ? "+" : n < 0 ? "−" : "") + "$" + Math.abs(n).toFixed(2);
-const cents = (n) => n == null ? "—" : Math.round(n * 100) + "¢";
+const cents = (n) => { if (n == null) return "—"; const c = n * 100; return (Math.abs(c - Math.round(c)) < 0.05 ? Math.round(c) : c.toFixed(1)) + "¢"; };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const time = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "—";
 const dayTime = (iso) => {
@@ -170,24 +172,17 @@ function render(d) {
     : `<span class="pill flat">Flat — waiting for a setup</span>`;
 
   const s = d.settlements || [];
-  // P&L since PNL_START: use the Worker's full summary if it has one, else filter the recent list.
+  // P&L since PNL_START, from account value (exact, unaffected by how trades are split up).
   const startMs = Date.parse(PNL_START);
-  let pnl, wins, losses, markets;
-  if (d.pnlSince) {
-    ({ pnl, wins, losses, markets } = d.pnlSince);
-  } else {
-    const since = s.filter((x) => x.time && Date.parse(x.time) >= startMs);
-    pnl = since.reduce((a, x) => a + (x.pnl || 0), 0);
-    wins = since.filter((x) => x.pnl > 0).length;
-    losses = since.filter((x) => x.pnl < 0).length;
-    markets = since.length;
-  }
+  const pnl = d.equity != null ? d.equity - PNL_START_VALUE : null;
+  // Win/loss count from the per-market results the Worker computed from fills.
+  const since = s.filter((x) => x.pnl != null && x.time && Date.parse(x.time) >= startMs);
+  const wins = since.filter((x) => x.pnl > 0).length, losses = since.filter((x) => x.pnl < 0).length;
   const decided = wins + losses;
   $("pnlLabel").textContent = "P&L since " + new Date(startMs).toLocaleDateString([], { month: "short", day: "numeric", timeZone: "America/Los_Angeles" });
-  $("pnl").innerHTML = `<span class="${pnl > 0 ? "pos" : pnl < 0 ? "neg" : ""}">${money(pnl, true)}</span>`;
-  $("winrate").textContent = decided
-    ? `${wins}/${decided} wins (${Math.round((wins / decided) * 100)}%) · ${markets} market${markets === 1 ? "" : "s"}`
-    : markets ? `${markets} market${markets === 1 ? "" : "s"} settled` : "No markets settled yet";
+  $("pnl").innerHTML = pnl == null ? "—" : `<span class="${pnl > 0.004 ? "pos" : pnl < -0.004 ? "neg" : ""}">${money(pnl, true)}</span>`;
+  $("winrate").textContent = (pnl != null ? `${pnl >= 0 ? "+" : ""}${((pnl / PNL_START_VALUE) * 100).toFixed(1)}% · ` : "")
+    + (decided ? `${wins}W–${losses}L in recent markets` : "no settled markets yet");
 
   $("positions").innerHTML = (d.positions || []).length
     ? d.positions.map((p) => `<tr><td>${market(p.ticker)}</td><td>${sideTag(p.side)}</td><td class="r">${p.contracts}</td><td class="r">${money(p.cost)}</td></tr>`).join("")
@@ -198,7 +193,7 @@ function render(d) {
     : `<tr><td colspan="5" class="empty">No trades yet.</td></tr>`;
 
   $("settlements").innerHTML = s.length
-    ? s.slice(0, 15).map((x) => `<tr><td>${dayTime(x.time)}</td><td>${market(x.ticker)}</td><td>${esc((x.result || "").toUpperCase())}</td><td class="r ${x.pnl > 0 ? "pos" : x.pnl < 0 ? "neg" : ""}">${money(x.pnl, true)}</td></tr>`).join("")
+    ? s.slice(0, 15).map((x) => `<tr><td>${dayTime(x.time)}</td><td>${market(x.ticker)}</td><td>${esc((x.result || "").toUpperCase())} won</td><td class="r ${x.pnl > 0 ? "pos" : x.pnl < 0 ? "neg" : ""}">${x.pnl == null ? "—" : money(x.pnl, true)}</td></tr>`).join("")
     : `<tr><td colspan="4" class="empty">No settled markets yet.</td></tr>`;
 
   drawChart(hist, d.equity);
@@ -234,7 +229,7 @@ function drawChart(hist, current) {
 
 async function poll() {
   try {
-    const d = DEMO ? demoData() : await (await fetch(WORKER_URL + "?since=" + Math.floor(Date.parse(PNL_START) / 1000), { cache: "no-store" })).json();
+    const d = DEMO ? demoData() : await (await fetch(WORKER_URL, { cache: "no-store" })).json();
     if (d.error && !d.equity && d.equity !== 0) throw new Error(d.error);
     lastData = d; lastOk = Date.now();
     render(d);
